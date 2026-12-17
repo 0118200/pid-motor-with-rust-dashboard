@@ -29,11 +29,19 @@ struct StepAnalyzer {
     t_90: Option<f64>,
     rise_time: Option<f64>,
     peak_overshoot_pct: f64,
+<<<<<<< HEAD
+    peak_point: Option<[f64; 2]>,
+
+    // Metrik Settling & Steady-State
+    settling_time: Option<f64>,
+    settling_abs_t: Option<f64>,
+=======
     peak_point: Option<[f64; 2]>, // [t, rpm] untuk marker grafik
 
     // Metrik Settling & Steady-State
     settling_time: Option<f64>,
     settling_abs_t: Option<f64>, // Waktu absolut garis pemisah Transien | Steady-State
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
     last_out_of_band_t: f64,
     ss_error_sum: f64,
     ss_abs_error_sum: f64,
@@ -41,7 +49,11 @@ struct StepAnalyzer {
     steady_state_error: Option<f64>,
     steady_state_ripple: Option<f64>,
 
+<<<<<<< HEAD
+    // Metrik Osilasi
+=======
     // Metrik Osilasi (Ringing / Hunting)
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
     reached_target_once: bool,
     oscillation_crossings: u32,
     peak_times: Vec<f64>,
@@ -121,7 +133,11 @@ impl StepAnalyzer {
             }
         }
 
+<<<<<<< HEAD
+        // 2. Overshoot (%OS)
+=======
         // 2. Overshoot (%OS) & Koordinat Titik Puncak
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
         let overshoot_val = (rpm - self.target_sp) * dir;
         if overshoot_val > 0.0 {
             let os_pct = (overshoot_val / target_delta) * 100.0;
@@ -131,7 +147,11 @@ impl StepAnalyzer {
             }
         }
 
+<<<<<<< HEAD
+        // 3. Deteksi Osilasi
+=======
         // 3. Deteksi Osilasi (Setpoint Crossings & Frekuensi Puncak)
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
         let signed_err = (self.target_sp - rpm) * dir;
         if signed_err <= 0.0 {
             self.reached_target_once = true;
@@ -170,12 +190,20 @@ impl StepAnalyzer {
             self.settling_abs_t = Some(self.last_out_of_band_t);
         }
 
+<<<<<<< HEAD
+        // 5. ITAE
+=======
         // 5. ITAE (0..5 detik pertama)
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
         if dt_step <= 5.0 {
             self.itae += dt_step * abs_error * dt_sample;
         }
 
+<<<<<<< HEAD
+        // 6. Steady-State Error
+=======
         // 6. Steady-State Error & Ripple (setelah settling atau > 1.8s)
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
         let in_ss_phase = self.settling_time.is_some() || dt_step >= 1.8;
         if in_ss_phase {
             self.ss_error_sum += self.target_sp - rpm;
@@ -237,10 +265,24 @@ struct PidDashboard {
     live_scroll: bool,
     freeze_plot: bool,
     show_tolerance_band: bool,
+<<<<<<< HEAD
+    plot_buffer: VecDeque<(f64, f64, f64, f64, f64)>,
+    frozen_snapshot: Vec<(f64, f64, f64, f64, f64)>,
+    records: Vec<DataRecord>,
+
+    // Rerun.io Telemetry Stream
+    rerun_rec: Option<rerun::RecordingStream>,
+    rotor_angle_rad: f32,
+    last_sample_elapsed: Option<f64>,
+    last_logged_settling_t: Option<f64>,
+    last_logged_peak: Option<[f64; 2]>,
+
+=======
     plot_buffer: VecDeque<(f64, f64, f64, f64, f64)>, // (t, sp, ramped_sp, rpm, pwm)
     frozen_snapshot: Vec<(f64, f64, f64, f64, f64)>,
     records: Vec<DataRecord>,
 
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
     popup_message: Option<(String, String)>,
 }
 
@@ -281,6 +323,12 @@ impl Default for PidDashboard {
             frozen_snapshot: Vec::new(),
             records: Vec::new(),
 
+            rerun_rec: None,
+            rotor_angle_rad: 0.0,
+            last_sample_elapsed: None,
+            last_logged_settling_t: None,
+            last_logged_peak: None,
+
             popup_message: None,
         };
         app.refresh_ports();
@@ -289,6 +337,230 @@ impl Default for PidDashboard {
 }
 
 impl PidDashboard {
+    fn toggle_rerun(&mut self) {
+        if self.rerun_rec.is_some() {
+            self.rerun_rec = None;
+            return;
+        }
+
+        match rerun::RecordingStreamBuilder::new("dc_motor_pid_telemetry").spawn() {
+            Ok(rec) => {
+                // 1. Series Utama (Kecepatan & Ramped Target)
+                let _ = rec.log_static(
+                    "motor/speed/setpoint",
+                    &rerun::SeriesLine::new()
+                        .with_color([37, 99, 235])
+                        .with_width(2.0)
+                        .with_name("Setpoint (RPM)"),
+                );
+                let _ = rec.log_static(
+                    "motor/speed/ramped_target",
+                    &rerun::SeriesLine::new()
+                        .with_color([234, 88, 12])
+                        .with_width(1.5)
+                        .with_name("Ramped Target (RPM)"),
+                );
+                let _ = rec.log_static(
+                    "motor/speed/actual",
+                    &rerun::SeriesLine::new()
+                        .with_color([22, 163, 74])
+                        .with_width(2.2)
+                        .with_name("Actual RPM"),
+                );
+
+                // 2. Pita Toleransi ±2% & Marker Peak Overshoot
+                let _ = rec.log_static(
+                    "motor/speed/band_upper",
+                    &rerun::SeriesLine::new()
+                        .with_color([150, 150, 150])
+                        .with_width(1.0)
+                        .with_name("+2% Tolerance Band"),
+                );
+                let _ = rec.log_static(
+                    "motor/speed/band_lower",
+                    &rerun::SeriesLine::new()
+                        .with_color([150, 150, 150])
+                        .with_width(1.0)
+                        .with_name("-2% Tolerance Band"),
+                );
+                let _ = rec.log_static(
+                    "motor/speed/peak_overshoot",
+                    &rerun::SeriesPoint::new()
+                        .with_color([220, 38, 38])
+                        .with_marker_size(6.0)
+                        .with_name("Peak Overshoot"),
+                );
+
+                // 3. Panel Metrik Step Response & Steady-State
+                let _ = rec.log_static(
+                    "motor/metrics/overshoot_pct",
+                    &rerun::SeriesLine::new()
+                        .with_color([220, 38, 38])
+                        .with_name("Overshoot (%)"),
+                );
+                let _ = rec.log_static(
+                    "motor/metrics/rise_time_s",
+                    &rerun::SeriesLine::new()
+                        .with_color([14, 165, 233])
+                        .with_name("Rise Time tr (s)"),
+                );
+                let _ = rec.log_static(
+                    "motor/metrics/settling_time_s",
+                    &rerun::SeriesLine::new()
+                        .with_color([168, 85, 247])
+                        .with_name("Settling Time ts (s)"),
+                );
+                let _ = rec.log_static(
+                    "motor/metrics/steady_state_error",
+                    &rerun::SeriesLine::new()
+                        .with_color([245, 158, 11])
+                        .with_name("Steady-State Error (RPM)"),
+                );
+                let _ = rec.log_static(
+                    "motor/metrics/itae_score",
+                    &rerun::SeriesLine::new()
+                        .with_color([100, 116, 139])
+                        .with_name("ITAE Score"),
+                );
+
+                // 4. Panel Tracking Error & Control Effort (PWM)
+                let _ = rec.log_static(
+                    "motor/control/tracking_error",
+                    &rerun::SeriesLine::new()
+                        .with_color([220, 38, 38])
+                        .with_name("Instant Error (RPM)"),
+                );
+                let _ = rec.log_static(
+                    "motor/control/pwm",
+                    &rerun::SeriesLine::new()
+                        .with_color([147, 51, 234])
+                        .with_name("PWM (-255..255)"),
+                );
+
+                // 5. Objek 3D Housing Motor
+                let _ = rec.log_static(
+                    "motor/3d/housing",
+                    &rerun::Boxes3D::from_half_sizes([[0.6, 0.4, 0.4]])
+                        .with_centers([[-0.7, 0.0, 0.0]])
+                        .with_colors([[80, 90, 105]]),
+                );
+
+                let _ = rec.log(
+                    "motor/events",
+                    &rerun::TextLog::new("Rerun Full Telemetry Stream Started"),
+                );
+                self.rerun_rec = Some(rec);
+            }
+            Err(e) => {
+                self.popup_message = Some((
+                    "Rerun Error".to_string(),
+                    format!("Gagal membuka Rerun Viewer:\n{}", e),
+                ));
+            }
+        }
+    }
+
+    fn log_to_rerun(&mut self, elapsed: f64, sp: f64, ramped_sp: f64, rpm: f64, pwm: i32) {
+        let dt = self
+            .last_sample_elapsed
+            .map(|prev| (elapsed - prev).max(0.0))
+            .unwrap_or(0.04);
+        self.last_sample_elapsed = Some(elapsed);
+
+        let omega = (rpm as f32) * std::f32::consts::TAU / 60.0;
+        self.rotor_angle_rad = (self.rotor_angle_rad + omega * (dt as f32)) % std::f32::consts::TAU;
+
+        let Some(ref rec) = self.rerun_rec else {
+            return;
+        };
+
+        rec.set_time_seconds("elapsed_s", elapsed);
+
+        // 1. Grafik Kecepatan, Ramped Target & ±2% Band
+        let _ = rec.log("motor/speed/setpoint", &rerun::Scalar::new(sp));
+        let _ = rec.log("motor/speed/ramped_target", &rerun::Scalar::new(ramped_sp));
+        let _ = rec.log("motor/speed/actual", &rerun::Scalar::new(rpm));
+
+        if sp.abs() > 1.0 {
+            let band = (sp.abs() * 0.02).max(10.0);
+            let _ = rec.log("motor/speed/band_upper", &rerun::Scalar::new(sp + band));
+            let _ = rec.log("motor/speed/band_lower", &rerun::Scalar::new(sp - band));
+        }
+
+        // 2. Titik Peak Overshoot (jika ditemukan puncak baru)
+        if let Some(pk) = self.analyzer.peak_point {
+            if self.last_logged_peak != Some(pk) {
+                self.last_logged_peak = Some(pk);
+                rec.set_time_seconds("elapsed_s", pk[0]);
+                let _ = rec.log("motor/speed/peak_overshoot", &rerun::Scalar::new(pk[1]));
+                let _ = rec.log(
+                    "motor/events",
+                    &rerun::TextLog::new(format!(
+                        "Peak Overshoot: {:.1} RPM ({:.1}%) pada t={:.2}s",
+                        pk[1], self.analyzer.peak_overshoot_pct, pk[0]
+                    )),
+                );
+                rec.set_time_seconds("elapsed_s", elapsed);
+            }
+        }
+
+        // 3. Penanda Zona Transient | Steady-State saat settling tercapai
+        if let Some(ts_abs) = self.analyzer.settling_abs_t {
+            if self.last_logged_settling_t != Some(ts_abs) {
+                self.last_logged_settling_t = Some(ts_abs);
+                let _ = rec.log(
+                    "motor/events",
+                    &rerun::TextLog::new(format!(
+                        "Transient -> Steady-State tercapai pada t={:.2}s (ts={:.2}s)",
+                        ts_abs,
+                        self.analyzer.settling_time.unwrap_or(0.0)
+                    )),
+                );
+            }
+        }
+
+        // 4. Metrik Step-Response & Steady-State
+        let _ = rec.log(
+            "motor/metrics/overshoot_pct",
+            &rerun::Scalar::new(self.analyzer.peak_overshoot_pct),
+        );
+        if let Some(tr) = self.analyzer.rise_time {
+            let _ = rec.log("motor/metrics/rise_time_s", &rerun::Scalar::new(tr));
+        }
+        if let Some(ts) = self.analyzer.settling_time {
+            let _ = rec.log("motor/metrics/settling_time_s", &rerun::Scalar::new(ts));
+        }
+        if let Some(ess) = self.analyzer.steady_state_error {
+            let _ = rec.log("motor/metrics/steady_state_error", &rerun::Scalar::new(ess));
+        }
+        let _ = rec.log(
+            "motor/metrics/itae_score",
+            &rerun::Scalar::new(self.analyzer.itae),
+        );
+
+        // 5. Error & Control Effort PWM
+        let _ = rec.log("motor/control/tracking_error", &rerun::Scalar::new(sp - rpm));
+        let _ = rec.log("motor/control/pwm", &rerun::Scalar::new(pwm as f64));
+
+        // 6. Visualisasi 3D Rotor Berputar
+        let rot = rerun::RotationAxisAngle::new(
+            [1.0, 0.0, 0.0],
+            rerun::Angle::from_radians(self.rotor_angle_rad),
+        );
+        let _ = rec.log("motor/3d/rotor", &rerun::Transform3D::from_rotation(rot));
+        let _ = rec.log(
+            "motor/3d/rotor/disc",
+            &rerun::Boxes3D::from_half_sizes([[0.08, 0.45, 0.45]])
+                .with_colors([[22, 163, 74]]),
+        );
+        let _ = rec.log(
+            "motor/3d/rotor/pointer",
+            &rerun::Arrows3D::from_vectors([[0.0, 0.45, 0.0]])
+                .with_origins([[0.1, 0.0, 0.0]])
+                .with_colors([[220, 38, 38]]),
+        );
+    }
+
     fn refresh_ports(&mut self) {
         self.available_ports = serialport::available_ports().unwrap_or_default();
         if self.selected_port_idx >= self.available_ports.len() {
@@ -426,6 +698,19 @@ impl PidDashboard {
                     }
                 }
 
+<<<<<<< HEAD
+                if let Some(ref rec) = self.rerun_rec {
+                    let _ = rec.log(
+                        "motor/events",
+                        &rerun::TextLog::new(format!(
+                            "Auto-Tune Selesai: Kp={:.4}, Ki={:.4}, Kd={:.4}, Kff={:.4}",
+                            new_kp, new_ki, new_kd, self.kff
+                        )),
+                    );
+                }
+
+=======
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                 self.is_tuning = false;
                 self.popup_message = Some((
                     "Auto-Tune Selesai".to_string(),
@@ -475,6 +760,10 @@ impl PidDashboard {
                 self.current_pwm = pwm;
 
                 self.analyzer.update(elapsed, rpm, sp);
+<<<<<<< HEAD
+                self.log_to_rerun(elapsed, sp, ramped_sp, rpm, pwm);
+=======
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
 
                 if self.plot_buffer.len() >= 3000 {
                     self.plot_buffer.pop_front();
@@ -498,6 +787,12 @@ impl PidDashboard {
         self.frozen_snapshot.clear();
         self.records.clear();
         self.start_millis = None;
+<<<<<<< HEAD
+        self.last_sample_elapsed = None;
+        self.last_logged_settling_t = None;
+        self.last_logged_peak = None;
+=======
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
         self.analyzer = StepAnalyzer::default();
     }
 
@@ -812,7 +1107,10 @@ impl eframe::App for PidDashboard {
 
             // 3. Panel Analisis Lengkap: Live | Transient & Oscillation | Steady-State
             ui.columns(3, |cols| {
+<<<<<<< HEAD
+=======
                 // Panel 1: Live Values
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                 cols[0].group(|ui| {
                     ui.label(RichText::new("Live State").strong());
                     ui.columns(3, |c| {
@@ -840,7 +1138,10 @@ impl eframe::App for PidDashboard {
                     });
                 });
 
+<<<<<<< HEAD
+=======
                 // Panel 2: Transient & Oscillation Analysis
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                 cols[1].group(|ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Transient & Oscillation").strong());
@@ -874,7 +1175,10 @@ impl eframe::App for PidDashboard {
                     });
                 });
 
+<<<<<<< HEAD
+=======
                 // Panel 3: Settling & Steady-State Analysis
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                 cols[2].group(|ui| {
                     ui.horizontal(|ui| {
                         ui.label(RichText::new("Steady-State (±2%)").strong());
@@ -925,7 +1229,10 @@ impl eframe::App for PidDashboard {
                 let top_height = total_plot_height * 0.50;
                 let bottom_height = total_plot_height * 0.48;
 
+<<<<<<< HEAD
+=======
                 // Pilih sumber data: live buffer atau snapshot yang di-freeze
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                 let active_data: Vec<(f64, f64, f64, f64, f64)> = if self.freeze_plot {
                     self.frozen_snapshot.clone()
                 } else {
@@ -989,7 +1296,10 @@ impl eframe::App for PidDashboard {
                 }
 
                 bottom_plot.show(ui, |plot_ui| {
+<<<<<<< HEAD
+=======
                     // Pita toleransi ±2%
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                     if self.show_tolerance_band && self.current_sp.abs() > 1.0 {
                         let band = (self.current_sp.abs() * 0.02).max(10.0);
                         let upper_pts: PlotPoints =
@@ -1010,7 +1320,10 @@ impl eframe::App for PidDashboard {
                         );
                     }
 
+<<<<<<< HEAD
+=======
                     // Garis Vertikal Pembatas Zona: Transient (Kiri) | Steady-State (Kanan)
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                     if let Some(ts_abs) = self.analyzer.settling_abs_t {
                         plot_ui.vline(
                             VLine::new(ts_abs)
@@ -1040,7 +1353,10 @@ impl eframe::App for PidDashboard {
                             .name("Actual RPM"),
                     );
 
+<<<<<<< HEAD
+=======
                     // Marker Titik Puncak Overshoot
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                     if let Some(pk) = self.analyzer.peak_point {
                         plot_ui.points(
                             Points::new(vec![pk])
@@ -1052,7 +1368,11 @@ impl eframe::App for PidDashboard {
                 });
             });
 
+<<<<<<< HEAD
+            // 5. Bottom Controls, Sampling Inspection & Rerun Stream Bar
+=======
             // 5. Bottom Controls & Sampling Inspection Bar
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
             ui.horizontal(|ui| {
                 if ui.button("Save CSV").clicked() {
                     self.save_csv();
@@ -1063,7 +1383,10 @@ impl eframe::App for PidDashboard {
 
                 ui.separator();
 
+<<<<<<< HEAD
+=======
                 // Tombol Freeze untuk inspeksi/zoom grafik secara santai
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
                 let freeze_label = if self.freeze_plot {
                     "▶ Resume Live"
                 } else {
@@ -1089,6 +1412,21 @@ impl eframe::App for PidDashboard {
                         self.live_window_sec = sec;
                     }
                 }
+<<<<<<< HEAD
+
+                ui.separator();
+                let rerun_btn_text = if self.rerun_rec.is_some() {
+                    RichText::new("● Rerun Streaming")
+                        .color(Color32::from_rgb(22, 163, 74))
+                        .strong()
+                } else {
+                    RichText::new("Launch Rerun.io")
+                };
+                if ui.button(rerun_btn_text).clicked() {
+                    self.toggle_rerun();
+                }
+=======
+>>>>>>> c276bddc15d1976c3cc15d963f7f635fc502d73a
             });
         });
     }
